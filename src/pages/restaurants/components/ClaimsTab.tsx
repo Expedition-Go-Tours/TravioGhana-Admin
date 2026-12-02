@@ -19,18 +19,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Textarea } from "@/components/ui/textarea";
-import { PageHeader } from "@/components/shared/PageHeader";
 import { SectionError } from "@/components/shared/SectionError";
 import { usePermission } from "@/hooks/usePermission";
 import { storefrontLabel } from "@/lib/brand";
@@ -46,9 +35,9 @@ import type {
   RestaurantClaim,
   RestaurantClaimAction,
 } from "@/services/restaurantClaimService";
+import { ModerationDialog } from "./ModerationDialog";
 
 const PAGE_LIMIT = 20;
-const NOTE_LIMIT = 500;
 
 interface Decision {
   claim: RestaurantClaim;
@@ -198,7 +187,7 @@ function ClaimCard({
   );
 }
 
-export default function RestaurantClaimsPage() {
+export function ClaimsTab() {
   const queryClient = useQueryClient();
   const { can } = usePermission();
   const canDecide = can("reviews.moderate");
@@ -208,7 +197,6 @@ export default function RestaurantClaimsPage() {
   const deepLinkHandled = useRef<string | null>(null);
 
   const [decision, setDecision] = useState<Decision | null>(null);
-  const [note, setNote] = useState("");
 
   const {
     data,
@@ -271,7 +259,6 @@ export default function RestaurantClaimsPage() {
         setSearchParams(params, { replace: true });
       }
       setDecision(null);
-      setNote("");
     },
     onError: (error, variables) => {
       toast.error(
@@ -279,14 +266,8 @@ export default function RestaurantClaimsPage() {
       );
       if (getRestaurantClaimErrorStatus(error) === 409) refresh();
       setDecision(null);
-      setNote("");
     },
   });
-
-  const openDecision = (action: RestaurantClaimAction, claim: RestaurantClaim) => {
-    setNote("");
-    setDecision({ action, claim });
-  };
 
   const clearDeepLink = () => {
     const params = new URLSearchParams(searchParams);
@@ -302,15 +283,17 @@ export default function RestaurantClaimsPage() {
     !claims.some((claim) => claim.id === claimIdFromUrl);
 
   return (
-    <div className="space-y-5">
-      <PageHeader
-        title="Restaurant claims"
-        subtitle="Review requests from businesses asking to manage a restaurant listing."
-      >
-        <Badge variant={claims.length > 0 ? "warning" : "secondary"} className="gap-1.5">
-          <Clock className="h-3 w-3" />
-          {isLoading ? "—" : claims.length} shown
-        </Badge>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Badge variant={claims.length > 0 ? "warning" : "secondary"} className="gap-1.5">
+            <Clock className="h-3 w-3" />
+            {isLoading ? "—" : claims.length} shown{hasNextPage ? "+" : ""}
+          </Badge>
+          <p className="text-xs text-text-tertiary">
+            Requests from businesses asking to manage a listing.
+          </p>
+        </div>
         <Button
           variant="outline"
           size="sm"
@@ -321,7 +304,7 @@ export default function RestaurantClaimsPage() {
           <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} />
           Refresh
         </Button>
-      </PageHeader>
+      </div>
 
       {!canDecide && (
         <p className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-xs text-text-secondary">
@@ -357,9 +340,7 @@ export default function RestaurantClaimsPage() {
             <Inbox className="h-6 w-6 text-text-tertiary" />
           </div>
           <p className="text-sm font-medium text-text-primary">No pending claims</p>
-          <p className="mt-1 text-xs text-text-tertiary">
-            New owner requests will appear here.
-          </p>
+          <p className="mt-1 text-xs text-text-tertiary">New owner requests will appear here.</p>
         </div>
       ) : (
         <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
@@ -370,7 +351,7 @@ export default function RestaurantClaimsPage() {
               highlighted={claim.id === claimIdFromUrl}
               canDecide={canDecide}
               busy={decisionMutation.isPending}
-              onDecide={openDecision}
+              onDecide={(action, target) => setDecision({ action, claim: target })}
             />
           ))}
         </div>
@@ -394,56 +375,27 @@ export default function RestaurantClaimsPage() {
         </div>
       )}
 
-      {decision && (
-        <Dialog open onOpenChange={(open) => { if (!open) setDecision(null); }}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>
-                {decision.action === "approve" ? "Approve claim" : "Reject claim"}
-              </DialogTitle>
-              <DialogDescription>
-                {decision.action === "approve"
-                  ? `${decision.claim.claimantName || "This claimant"} will become an active owner of ${decision.claim.venueName || "this venue"}.`
-                  : `${decision.claim.claimantName || "This claimant"} will not gain access to ${decision.claim.venueName || "this venue"}.`}
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="space-y-2">
-              <Label htmlFor="claim-review-note">Admin note (optional)</Label>
-              <Textarea
-                id="claim-review-note"
-                value={note}
-                maxLength={NOTE_LIMIT}
-                onChange={(event) => setNote(event.target.value)}
-                placeholder="Record why this decision was made."
-              />
-              <p className="text-right text-[11px] text-text-tertiary tnum">
-                {note.length}/{NOTE_LIMIT}
-              </p>
-            </div>
-
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setDecision(null)}>
-                Cancel
-              </Button>
-              <Button
-                variant={decision.action === "reject" ? "destructive" : "default"}
-                disabled={decisionMutation.isPending}
-                onClick={() =>
-                  decisionMutation.mutate({
-                    claimId: decision.claim.id,
-                    action: decision.action,
-                    note,
-                  })
-                }
-              >
-                {decisionMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-                {decision.action === "approve" ? "Approve claim" : "Reject claim"}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
+      <ModerationDialog
+        open={Boolean(decision)}
+        title={decision?.action === "approve" ? "Approve claim" : "Reject claim"}
+        description={
+          decision?.action === "approve"
+            ? `${decision?.claim.claimantName || "This claimant"} will become an active owner of ${decision?.claim.venueName || "this venue"}.`
+            : `${decision?.claim.claimantName || "This claimant"} will not gain access to ${decision?.claim.venueName || "this venue"}.`
+        }
+        confirmLabel={decision?.action === "approve" ? "Approve claim" : "Reject claim"}
+        confirmVariant={decision?.action === "reject" ? "destructive" : "default"}
+        loading={decisionMutation.isPending}
+        onClose={() => setDecision(null)}
+        onConfirm={(note) => {
+          if (!decision) return;
+          decisionMutation.mutate({
+            claimId: decision.claim.id,
+            action: decision.action,
+            note,
+          });
+        }}
+      />
     </div>
   );
 }

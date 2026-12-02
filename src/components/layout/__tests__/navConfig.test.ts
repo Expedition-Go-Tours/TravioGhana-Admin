@@ -54,7 +54,7 @@ describe("getNavGroups", () => {
 
     expect(engagement?.items.map((item) => item.label)).toEqual([
       "Reviews",
-      "Restaurant claims",
+      "Restaurants",
       "Blog",
       "Customer Support",
       "Supplier Messages",
@@ -62,14 +62,14 @@ describe("getNavGroups", () => {
     ]);
   });
 
-  it("places restaurant claims beside Reviews for a review viewer", () => {
+  it("places Restaurants beside Reviews for a review viewer", () => {
     const engagement = getNavGroups((key) => key === "reviews.view").find(
       (group) => group.group === "Engagement",
     );
 
     expect(engagement?.items.map((item) => item.path)).toEqual([
       "/admin/reviews",
-      "/admin/restaurant-claims",
+      "/admin/restaurants",
     ]);
   });
 

@@ -27,6 +27,8 @@ const ALL_ENUM_TYPES = [
   "RESTAURANT_VENUE_CLAIM_PENDING",
   "RESTAURANT_REVIEW_NEEDS_MODERATION",
   "RESTAURANT_REVIEW_REPORTED",
+  "RESTAURANT_PHOTOS_NEED_MODERATION",
+  "RESTAURANT_REVIEW_RESPONSE_PENDING",
   "PAYOUT_NEEDS_APPROVAL",
   "SYSTEM_ALERT",
   "NEW_MESSAGE",
@@ -137,17 +139,6 @@ describe("notificationConfig presentation", () => {
 });
 
 describe("notificationConfig deep links", () => {
-  /**
-   * Types with no admin surface to open yet: the backend exposes
-   * /admin/restaurant-venues/reviews/pending but no page consumes it. These
-   * stay unlinked — a misleading destination is worse than none — and the
-   * moment a moderation queue lands they must move out of this set.
-   */
-  const NO_ADMIN_SURFACE = new Set([
-    "RESTAURANT_REVIEW_NEEDS_MODERATION",
-    "RESTAURANT_REVIEW_REPORTED",
-  ]);
-
   it("resolves a destination for every enum type", () => {
     // A data bag carrying every id field the route map consults, so a missing
     // map entry cannot hide behind a missing field.
@@ -165,35 +156,49 @@ describe("notificationConfig deep links", () => {
       conversationId: "c9",
       conversationType: "SUPPLIER_CUSTOMER",
       chatType: "suppliers",
+      responseId: "rs1",
+      photoIds: ["ph1"],
     };
 
     for (const type of ALL_ENUM_TYPES) {
       const route = resolveNotificationRoute(type, richData);
-      if (NO_ADMIN_SURFACE.has(type)) {
-        expect(route, `${type} must stay unlinked until its queue exists`).toBeNull();
-        continue;
-      }
       expect(route, `${type} has nowhere to go`).not.toBeNull();
       expect(route!.path.startsWith("/")).toBe(true);
-    }
-  });
-
-  it("keeps the unlinked set exactly the types without an admin surface", () => {
-    for (const type of NO_ADMIN_SURFACE) {
-      expect(ALL_ENUM_TYPES).toContain(type);
     }
   });
 
   it("links a pending restaurant claim to its card in the queue", () => {
     expect(
       resolveNotificationRoute("RESTAURANT_VENUE_CLAIM_PENDING", { claimId: "claim_9" }),
-    ).toEqual({ path: "/admin/restaurant-claims?claimId=claim_9" });
+    ).toEqual({ path: "/admin/restaurants?tab=claims&claimId=claim_9" });
     expect(resolveNotificationRoute("RESTAURANT_VENUE_CLAIM_PENDING")).toEqual({
-      path: "/admin/restaurant-claims",
+      path: "/admin/restaurants?tab=claims",
     });
     expect(getNotificationTypeConfig("RESTAURANT_VENUE_CLAIM_PENDING").color).toContain(
       "status-pending",
     );
+  });
+
+  it("routes every restaurant moderation type into its own tab", () => {
+    expect(
+      resolveNotificationRoute("RESTAURANT_REVIEW_NEEDS_MODERATION", { reviewId: "review_2" }),
+    ).toEqual({ path: "/admin/restaurants?tab=reviews&reviewId=review_2" });
+    expect(
+      resolveNotificationRoute("RESTAURANT_REVIEW_REPORTED", { reviewId: "review_3" }),
+    ).toEqual({ path: "/admin/restaurants?tab=reviews&reviewId=review_3" });
+    expect(
+      resolveNotificationRoute("RESTAURANT_PHOTOS_NEED_MODERATION", { photoIds: ["photo_4"] }),
+    ).toEqual({ path: "/admin/restaurants?tab=photos&photoId=photo_4" });
+    expect(
+      resolveNotificationRoute("RESTAURANT_REVIEW_RESPONSE_PENDING", {
+        responseId: "response_5",
+      }),
+    ).toEqual({ path: "/admin/restaurants?tab=responses&responseId=response_5" });
+
+    // A batch photo notification without ids lands on the queue, not nowhere.
+    expect(resolveNotificationRoute("RESTAURANT_PHOTOS_NEED_MODERATION")).toEqual({
+      path: "/admin/restaurants?tab=photos",
+    });
   });
 
   it("builds a booking-specific destination when an id is present", () => {

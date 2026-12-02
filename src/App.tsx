@@ -27,8 +27,7 @@ import SupplierDetailPage from "@/pages/suppliers/SupplierDetail";
 import SupplierQcDashboardPage from "@/pages/suppliers/SupplierQcDashboard";
 import PayoutsPage from "@/pages/finance/PayoutsPage";
 import ReviewModerationPage from "@/pages/reviews/ReviewModeration";
-import RestaurantClaimsPage from "@/pages/reviews/RestaurantClaimsPage";
-import RestaurantOffersPage from "@/pages/reviews/RestaurantOffersPage";
+import RestaurantsPage from "@/pages/restaurants/RestaurantsPage";
 import BookingsPage from "@/pages/bookings/BookingsPage";
 import CancellationsPage from "@/pages/cancellations/CancellationsPage";
 import RefundRequestsPage from "@/pages/refund-requests/RefundRequestsPage";
@@ -77,6 +76,19 @@ function CancellationsRedirect() {
   return <Navigate to={`/admin/cancellations${location.search}`} replace />;
 }
 
+/**
+ * The restaurant queues used to live on two routes (`/admin/restaurant-claims`,
+ * `/admin/restaurant-offers`). They are tabs of `/admin/restaurants` now, but
+ * old notification deep links and bookmarks still carry the old paths — keep
+ * them working by folding their query string into the tab URL.
+ */
+function RestaurantSectionRedirect({ tab }: { tab: "claims" | "offers" }) {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  params.set("tab", tab);
+  return <Navigate to={`/admin/restaurants?${params.toString()}`} replace />;
+}
+
 function AdminLayout() {
   return (
     <ProtectedRoute>
@@ -114,8 +126,9 @@ const router = createBrowserRouter([
       { path: "cancellations", element: <PermissionRoute permission={["bookings.view", "dashboard.*"]}><CancellationsPage /></PermissionRoute> },
       { path: "refund-requests", element: <PermissionRoute permission={["bookings.view", "dashboard.*"]}><RefundRequestsPage /></PermissionRoute> },
       { path: "reviews", element: <PermissionRoute permission="reviews.view"><ReviewModerationPage /></PermissionRoute> },
-      { path: "restaurant-claims", element: <PermissionRoute permission="reviews.view"><RestaurantClaimsPage /></PermissionRoute> },
-      { path: "restaurant-offers", element: <PermissionRoute permission="reviews.view"><RestaurantOffersPage /></PermissionRoute> },
+      { path: "restaurants", element: <PermissionRoute permission="reviews.view"><RestaurantsPage /></PermissionRoute> },
+      { path: "restaurant-claims", element: <PermissionRoute permission="reviews.view"><RestaurantSectionRedirect tab="claims" /></PermissionRoute> },
+      { path: "restaurant-offers", element: <PermissionRoute permission="reviews.view"><RestaurantSectionRedirect tab="offers" /></PermissionRoute> },
       { path: "chat/suppliers", element: <PermissionRoute permission="chat.suppliers"><ChatPage /></PermissionRoute> },
       { path: "chat/customers", element: <PermissionRoute permission="chat.customers"><ChatPage /></PermissionRoute> },
       { path: "chat/expedition", element: <PermissionRoute permission="chat.expedition"><ChatPage /></PermissionRoute> },

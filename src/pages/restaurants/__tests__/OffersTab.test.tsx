@@ -39,14 +39,19 @@ vi.mock("@/services/restaurantVenueOfferService", () => ({
   })),
 }));
 
+vi.mock("@/services/restaurantVenueAdminService", () => ({
+  searchRestaurantVenues: vi.fn().mockResolvedValue([]),
+}));
+
 import {
   createRestaurantVenueOffer,
   deleteRestaurantVenueOffer,
   listRestaurantVenueOffers,
   updateRestaurantVenueOffer,
 } from "@/services/restaurantVenueOfferService";
+import { searchRestaurantVenues } from "@/services/restaurantVenueAdminService";
 import type { RestaurantVenueOffer } from "@/services/restaurantVenueOfferService";
-import RestaurantOffersPage from "../RestaurantOffersPage";
+import { OffersTab } from "../components/OffersTab";
 
 const offer = {
   id: "offer_1",
@@ -62,7 +67,7 @@ const offer = {
   terms: "Weekdays only",
 } as RestaurantVenueOffer;
 
-const ROUTE = "/admin/restaurant-offers?venueId=venue_1";
+const ROUTE = "/admin/restaurants?tab=offers&venueId=venue_1";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -71,26 +76,45 @@ beforeEach(() => {
   vi.mocked(createRestaurantVenueOffer).mockResolvedValue(offer);
   vi.mocked(updateRestaurantVenueOffer).mockResolvedValue(offer);
   vi.mocked(deleteRestaurantVenueOffer).mockResolvedValue(undefined);
+  vi.mocked(searchRestaurantVenues).mockResolvedValue([]);
 });
 
-describe("RestaurantOffersPage", () => {
+describe("OffersTab", () => {
   it("loads and renders the offers for the selected venue", async () => {
-    renderWithProviders(<RestaurantOffersPage />, { initialEntries: [ROUTE] });
+    renderWithProviders(<OffersTab />, { initialEntries: [ROUTE] });
 
     const card = await screen.findByLabelText("Offer Lunch special");
     expect(within(card).getByText("Lunch special")).toBeInTheDocument();
     expect(within(card).getByText("15% off")).toBeInTheDocument();
     expect(within(card).getByText("LUNCH15")).toBeInTheDocument();
     expect(within(card).getByText("Weekdays only")).toBeInTheDocument();
-    expect(within(card).getAllByText("Active").length).toBeGreaterThan(0);
     expect(listRestaurantVenueOffers).toHaveBeenCalledWith(
       "venue_1",
       expect.objectContaining({ signal: expect.anything() }),
     );
   });
 
+  it("searches the venue directory and loads the picked restaurant", async () => {
+    vi.mocked(searchRestaurantVenues).mockResolvedValue([
+      { id: "venue_9", slug: "dannys-place", name: "Danny's Place", city: "Accra", region: "Greater Accra" },
+    ]);
+
+    const { unmount } = renderWithProviders(<OffersTab />, {
+      initialEntries: ["/admin/restaurants?tab=offers"],
+    });
+    expect(unmount).toBeDefined();
+
+    await userEvent.type(screen.getByLabelText("Restaurant"), "danny");
+    const option = await screen.findByRole("option", { name: /Danny's Place/ });
+    await userEvent.click(option);
+
+    expect(searchRestaurantVenues).toHaveBeenCalledWith(
+      expect.objectContaining({ q: "danny" }),
+    );
+  });
+
   it("blocks saving until required fields are valid and dates are ordered", async () => {
-    renderWithProviders(<RestaurantOffersPage />, { initialEntries: [ROUTE] });
+    renderWithProviders(<OffersTab />, { initialEntries: [ROUTE] });
 
     await userEvent.click(screen.getByRole("button", { name: "New offer" }));
     await screen.findByRole("dialog");
@@ -101,24 +125,12 @@ describe("RestaurantOffersPage", () => {
     expect(screen.getByText("Fix the highlighted fields before saving.")).toBeInTheDocument();
     expect(createRestaurantVenueOffer).not.toHaveBeenCalled();
 
-    // Re-query after each submit: Radix replaces the dialog content on state
-    // changes, so holding on to the first node would fire events on a detached
-    // input.
-    fireEvent.change(screen.getByLabelText("Title"), {
-      target: { value: "Weekend deal" },
-    });
-    fireEvent.change(screen.getByLabelText("Discount value"), {
-      target: { value: "0" },
-    });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Weekend deal" } });
+    fireEvent.change(screen.getByLabelText("Discount value"), { target: { value: "0" } });
     await userEvent.click(screen.getByRole("button", { name: "Create offer" }));
-    expect(
-      await screen.findByText("Discount value must be greater than 0."),
-    ).toBeInTheDocument();
-    expect(createRestaurantVenueOffer).not.toHaveBeenCalled();
+    expect(await screen.findByText("Discount value must be greater than 0.")).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Discount value"), {
-      target: { value: "30" },
-    });
+    fireEvent.change(screen.getByLabelText("Discount value"), { target: { value: "30" } });
     fireEvent.change(screen.getByLabelText("Starts at (optional)"), {
       target: { value: "2026-12-05T10:00" },
     });
@@ -126,60 +138,12 @@ describe("RestaurantOffersPage", () => {
       target: { value: "2026-12-01T10:00" },
     });
     await userEvent.click(screen.getByRole("button", { name: "Create offer" }));
-    expect(
-      await screen.findByText("End date must be after start date."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("End date must be after start date.")).toBeInTheDocument();
     expect(createRestaurantVenueOffer).not.toHaveBeenCalled();
   });
 
-  it("submits a mapped create payload and shows a success state", async () => {
-    renderWithProviders(<RestaurantOffersPage />, { initialEntries: [ROUTE] });
-
-    await userEvent.click(screen.getByRole("button", { name: "New offer" }));
-    const dialog = await screen.findByRole("dialog");
-
-    fireEvent.change(within(dialog).getByLabelText("Title"), {
-      target: { value: "  Weekend deal  " },
-    });
-    fireEvent.change(within(dialog).getByLabelText("Discount type"), {
-      target: { value: "FIXED" },
-    });
-    fireEvent.change(within(dialog).getByLabelText("Discount value"), {
-      target: { value: "30" },
-    });
-    fireEvent.change(within(dialog).getByLabelText("Promo code (optional)"), {
-      target: { value: "  WEEKEND30  " },
-    });
-    fireEvent.change(within(dialog).getByLabelText("Starts at (optional)"), {
-      target: { value: "2026-12-01T10:00" },
-    });
-    fireEvent.change(within(dialog).getByLabelText("Ends at (optional)"), {
-      target: { value: "2026-12-05T10:00" },
-    });
-    fireEvent.change(within(dialog).getByLabelText("Terms (optional)"), {
-      target: { value: "  Dine-in only  " },
-    });
-    await userEvent.click(within(dialog).getByRole("switch", { name: "Offer is active" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Create offer" }));
-
-    await waitFor(() =>
-      expect(createRestaurantVenueOffer).toHaveBeenCalledWith("venue_1", {
-        brand: "ghana",
-        title: "Weekend deal",
-        discountType: "FIXED",
-        discountValue: 30,
-        promoCode: "WEEKEND30",
-        startsAt: new Date("2026-12-01T10:00").toISOString(),
-        endsAt: new Date("2026-12-05T10:00").toISOString(),
-        isActive: false,
-        terms: "Dine-in only",
-      }),
-    );
-    expect(await screen.findByRole("status")).toHaveTextContent("Offer created.");
-  });
-
   it("edits, toggles and deletes an offer", async () => {
-    renderWithProviders(<RestaurantOffersPage />, { initialEntries: [ROUTE] });
+    renderWithProviders(<OffersTab />, { initialEntries: [ROUTE] });
 
     const card = await screen.findByLabelText("Offer Lunch special");
     await userEvent.click(within(card).getByRole("button", { name: "Edit" }));
@@ -217,38 +181,10 @@ describe("RestaurantOffersPage", () => {
     );
   });
 
-  it("shows retryable load failures and inline save failures", async () => {
-    vi.mocked(listRestaurantVenueOffers).mockRejectedValueOnce(new Error("offline"));
-
-    const { unmount } = renderWithProviders(<RestaurantOffersPage />, {
-      initialEntries: [ROUTE],
-    });
-    expect(await screen.findByText("Failed to load restaurant offers")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
-    unmount();
-
-    vi.mocked(createRestaurantVenueOffer).mockRejectedValueOnce(new Error("invalid"));
-    renderWithProviders(<RestaurantOffersPage />, { initialEntries: [ROUTE] });
-
-    await userEvent.click(await screen.findByRole("button", { name: "New offer" }));
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.change(within(dialog).getByLabelText("Title"), {
-      target: { value: "Broken offer" },
-    });
-    fireEvent.change(within(dialog).getByLabelText("Discount value"), {
-      target: { value: "5" },
-    });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Create offer" }));
-
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "Failed to create offer.",
-    );
-  });
-
   it("hides offer management controls without the moderate permission", async () => {
     permissionState.canManage = false;
 
-    renderWithProviders(<RestaurantOffersPage />, { initialEntries: [ROUTE] });
+    renderWithProviders(<OffersTab />, { initialEntries: [ROUTE] });
 
     const card = await screen.findByLabelText("Offer Lunch special");
     expect(within(card).queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();

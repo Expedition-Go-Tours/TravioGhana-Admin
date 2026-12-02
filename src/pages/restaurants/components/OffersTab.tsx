@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -9,8 +9,10 @@ import {
   Edit,
   Inbox,
   Loader2,
+  MapPin,
   Plus,
   RefreshCw,
+  Search,
   Store,
   Tag,
   Trash2,
@@ -32,10 +34,9 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { PageHeader } from "@/components/shared/PageHeader";
 import { SectionError } from "@/components/shared/SectionError";
 import { usePermission } from "@/hooks/usePermission";
-import { BRAND_KEY, storefrontLabel } from "@/lib/brand";
+import { BRAND_KEY } from "@/lib/brand";
 import { cn, formatDateTime, getStatusColor } from "@/lib/utils";
 import {
   createRestaurantVenueOffer,
@@ -51,6 +52,10 @@ import type {
   RestaurantVenueOffer,
   RestaurantVenueOfferInput,
 } from "@/services/restaurantVenueOfferService";
+import {
+  searchRestaurantVenues,
+  type RestaurantVenueOption,
+} from "@/services/restaurantVenueAdminService";
 
 interface OfferFormValues {
   title: string;
@@ -98,7 +103,6 @@ function toDateTimeInput(value: string | null | undefined): string {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  // datetime-local is timezone-less; convert back to local wall-clock time.
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
     .toISOString()
     .slice(0, 16);
@@ -206,6 +210,135 @@ function DetailRow({ icon: Icon, children }: { icon: typeof CalendarDays; childr
   );
 }
 
+/**
+ * Searchable venue selector.
+ *
+ * The offers routes are keyed by venue id but the old page made the operator
+ * paste one in from another screen. This wraps the public venue directory's
+ * typeahead instead, so picking a restaurant is one search and one click.
+ */
+function VenuePicker({
+  selectedId,
+  selectedName,
+  onSelect,
+}: {
+  selectedId: string;
+  selectedName: string | null;
+  onSelect: (venue: RestaurantVenueOption) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [debounced, setDebounced] = useState("");
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(query.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  const search = useQuery({
+    queryKey: ["admin", "restaurant-venue-search", debounced],
+    queryFn: ({ signal }) => searchRestaurantVenues({ q: debounced, signal }),
+    enabled: debounced.length >= 2,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+
+  const results = search.data ?? [];
+  const showResults = open && debounced.length >= 2;
+
+  return (
+    <div className="rounded-xl border border-border bg-surface-base p-4">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="relative min-w-[260px] flex-1 space-y-1.5">
+          <Label htmlFor="venue-search">Restaurant</Label>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-tertiary" />
+            <Input
+              id="venue-search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onFocus={() => setOpen(true)}
+              onBlur={() => window.setTimeout(() => setOpen(false), 150)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setOpen(false);
+              }}
+              placeholder="Search by name or city — e.g. Danny's Place"
+              className="pl-9"
+              autoComplete="off"
+            />
+          </div>
+
+          {showResults && (
+            <div
+              role="listbox"
+              aria-label="Restaurant matches"
+              className="absolute z-30 mt-1 max-h-72 w-full overflow-y-auto rounded-lg border border-border bg-surface-base py-1 shadow-lg"
+            >
+              {search.isFetching ? (
+                <p className="flex items-center gap-2 px-3 py-2 text-xs text-text-tertiary">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Searching…
+                </p>
+              ) : search.isError ? (
+                <p className="px-3 py-2 text-xs text-status-rejected-text">
+                  Search failed. Check the connection and try again.
+                </p>
+              ) : results.length === 0 ? (
+                <p className="px-3 py-2 text-xs text-text-tertiary">
+                  No restaurants match “{debounced}”.
+                </p>
+              ) : (
+                results.map((venue) => (
+                  <button
+                    key={venue.id}
+                    type="button"
+                    role="option"
+                    aria-selected={venue.id === selectedId}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      onSelect(venue);
+                      setQuery("");
+                      setOpen(false);
+                    }}
+                    className={cn(
+                      "flex w-full items-start gap-2 px-3 py-2 text-left transition-colors hover:bg-surface-muted",
+                      venue.id === selectedId && "bg-surface-muted",
+                    )}
+                  >
+                    <Store className="mt-0.5 h-3.5 w-3.5 shrink-0 text-text-tertiary" />
+                    <span className="min-w-0">
+                      <span className="block truncate text-xs font-medium text-text-primary">
+                        {venue.name}
+                      </span>
+                      <span className="mt-0.5 flex items-center gap-1 text-[11px] text-text-tertiary">
+                        <MapPin className="h-3 w-3" />
+                        {[venue.city, venue.region].filter(Boolean).join(", ") || "No city"}
+                        <span className="truncate">· {venue.slug}</span>
+                      </span>
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+
+        {selectedId && (
+          <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-muted px-3 py-2">
+            <Store className="h-3.5 w-3.5 text-text-tertiary" />
+            <span className="max-w-[220px] truncate text-xs text-text-secondary">
+              {selectedName || selectedId}
+            </span>
+            <Badge variant="outline" className="font-mono text-[10px]">
+              {selectedId}
+            </Badge>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function OfferCard({
   offer,
   canManage,
@@ -301,15 +434,14 @@ function OfferCard({
   );
 }
 
-export default function RestaurantOffersPage() {
+export function OffersTab() {
   const queryClient = useQueryClient();
   const { can } = usePermission();
   const canManage = can("reviews.moderate");
 
   const [searchParams, setSearchParams] = useSearchParams();
   const venueIdFromUrl = (searchParams.get("venueId") ?? "").trim();
-  const [venueDraft, setVenueDraft] = useState<string | null>(null);
-  const venueInput = venueDraft ?? venueIdFromUrl;
+  const [selectedVenue, setSelectedVenue] = useState<RestaurantVenueOption | null>(null);
 
   const [notice, setNotice] = useState<Notice | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -332,6 +464,15 @@ export default function RestaurantOffersPage() {
     queryClient.invalidateQueries({
       queryKey: RESTAURANT_VENUE_OFFERS_QUERY_KEY(venueIdFromUrl),
     });
+
+  const selectVenue = (venue: RestaurantVenueOption) => {
+    setSelectedVenue(venue);
+    setNotice(null);
+    const params = new URLSearchParams(searchParams);
+    params.set("tab", "offers");
+    params.set("venueId", venue.id);
+    setSearchParams(params, { replace: true });
+  };
 
   const saveMutation = useMutation({
     mutationFn: ({ offerId, input }: SaveVariables) =>
@@ -397,20 +538,6 @@ export default function RestaurantOffersPage() {
     },
   });
 
-  const submitVenue = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const nextVenueId = venueInput.trim();
-    if (!nextVenueId) {
-      setNotice({ kind: "error", message: "Enter a restaurant venue ID to load its offers." });
-      return;
-    }
-    setNotice(null);
-    setVenueDraft(null);
-    if (nextVenueId !== venueIdFromUrl) {
-      setSearchParams({ venueId: nextVenueId });
-    }
-  };
-
   const openCreate = () => {
     setEditingOffer(null);
     setForm(EMPTY_FORM);
@@ -446,32 +573,42 @@ export default function RestaurantOffersPage() {
   };
 
   return (
-    <div className="space-y-5">
-      <PageHeader
-        title="Restaurant special offers"
-        subtitle="Create and manage promotions for a restaurant venue on Travio Ghana."
-      >
-        <Badge variant="outline" className="gap-1.5">
-          <Store className="h-3 w-3" />
-          {storefrontLabel(BRAND_KEY)}
-        </Badge>
-        <Button
-          variant="outline"
-          size="sm"
-          className="gap-1.5"
-          onClick={() => void offersQuery.refetch()}
-          disabled={!venueIdFromUrl || offersQuery.isFetching}
-        >
-          <RefreshCw className={cn("h-3.5 w-3.5", offersQuery.isFetching && "animate-spin")} />
-          Refresh
-        </Button>
-        {canManage && (
-          <Button size="sm" className="gap-1.5" onClick={openCreate} disabled={!venueIdFromUrl}>
-            <Plus className="h-3.5 w-3.5" />
-            New offer
+    <div className="space-y-4">
+      <VenuePicker
+        selectedId={venueIdFromUrl}
+        selectedName={selectedVenue?.name ?? null}
+        onSelect={selectVenue}
+      />
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="outline" className="gap-1.5">
+            <Tag className="h-3 w-3" />
+            {venueIdFromUrl ? `${offers.length} offer${offers.length === 1 ? "" : "s"}` : "No venue"}
+          </Badge>
+          <p className="text-xs text-text-tertiary">
+            Discounts shown on the restaurant listing while active.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            onClick={() => void offersQuery.refetch()}
+            disabled={!venueIdFromUrl || offersQuery.isFetching}
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5", offersQuery.isFetching && "animate-spin")} />
+            Refresh
           </Button>
-        )}
-      </PageHeader>
+          {canManage && (
+            <Button size="sm" className="gap-1.5" onClick={openCreate} disabled={!venueIdFromUrl}>
+              <Plus className="h-3.5 w-3.5" />
+              New offer
+            </Button>
+          )}
+        </div>
+      </div>
 
       {notice && (
         <div
@@ -508,32 +645,14 @@ export default function RestaurantOffersPage() {
         </p>
       )}
 
-      <form
-        onSubmit={submitVenue}
-        className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-surface-base p-4"
-      >
-        <div className="min-w-[240px] flex-1 space-y-1.5">
-          <Label htmlFor="restaurant-venue-id">Restaurant venue ID</Label>
-          <Input
-            id="restaurant-venue-id"
-            value={venueInput}
-            onChange={(event) => setVenueDraft(event.target.value)}
-            placeholder="e.g. venue_123"
-          />
-        </div>
-        <Button type="submit" variant="outline" size="sm">
-          Load offers
-        </Button>
-      </form>
-
       {!venueIdFromUrl ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface-base py-16 text-center">
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-surface-muted">
             <Store className="h-6 w-6 text-text-tertiary" />
           </div>
-          <p className="text-sm font-medium text-text-primary">Choose a restaurant venue</p>
+          <p className="text-sm font-medium text-text-primary">Choose a restaurant</p>
           <p className="mt-1 text-xs text-text-tertiary">
-            Enter a venue ID above to load its special offers.
+            Search above to load and manage its special offers.
           </p>
         </div>
       ) : offersQuery.isLoading ? (

@@ -113,7 +113,7 @@ export function getNavGroups(can: (key: string) => boolean): NavGroup[] {
           ? [{ label: "Reviews", path: "/admin/reviews", icon: <Star className="h-4 w-4" />, badgeKey: "reviews" as const, keywords: ["ratings", "feedback"] }]
           : []),
         ...(can("reviews.view")
-          ? [{ label: "Restaurant claims", path: "/admin/restaurant-claims", icon: <Store className="h-4 w-4" />, keywords: ["restaurant", "owner", "venue", "claims"] }]
+          ? [{ label: "Restaurants", path: "/admin/restaurants", icon: <Store className="h-4 w-4" />, keywords: ["restaurant", "owner", "venue", "claims", "photos", "offers", "moderation"] }]
           : []),
         ...(can("blog.manage")
           ? [{ label: "Blog", path: "/admin/blog", icon: <FileText className="h-4 w-4" />, keywords: ["posts", "articles", "content"] }]

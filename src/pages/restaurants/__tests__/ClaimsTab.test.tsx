@@ -28,7 +28,7 @@ import {
   resolveRestaurantClaim,
 } from "@/services/restaurantClaimService";
 import type { RestaurantClaim } from "@/services/restaurantClaimService";
-import RestaurantClaimsPage from "../RestaurantClaimsPage";
+import { ClaimsTab } from "../components/ClaimsTab";
 
 const claim = {
   id: "claim_1",
@@ -59,23 +59,21 @@ const secondClaim = {
   claimantName: "Kofi Boateng",
 } as RestaurantClaim;
 
-const listResponse = {
-  claims: [claim],
-  pagination: { limit: 20, hasMore: false, nextCursor: null },
-};
+const ROUTE = "/admin/restaurants?tab=claims";
 
 beforeEach(() => {
   vi.clearAllMocks();
   permissionState.canModerate = true;
-  vi.mocked(listPendingRestaurantClaims).mockResolvedValue(listResponse);
+  vi.mocked(listPendingRestaurantClaims).mockResolvedValue({
+    claims: [claim],
+    pagination: { limit: 20, hasMore: false, nextCursor: null },
+  });
   vi.mocked(resolveRestaurantClaim).mockResolvedValue({ ...claim, status: "APPROVED" });
 });
 
-describe("RestaurantClaimsPage", () => {
+describe("ClaimsTab", () => {
   it("renders the pending queue with venue, claimant and evidence details", async () => {
-    renderWithProviders(<RestaurantClaimsPage />, {
-      initialEntries: ["/admin/restaurant-claims"],
-    });
+    renderWithProviders(<ClaimsTab />, { initialEntries: [ROUTE] });
 
     const card = await screen.findByLabelText("Claim for Cape Coast Castle Kitchen");
     expect(within(card).getByText("Cape Coast Castle Kitchen")).toBeInTheDocument();
@@ -100,8 +98,8 @@ describe("RestaurantClaimsPage", () => {
       value: scrollIntoView,
     });
 
-    renderWithProviders(<RestaurantClaimsPage />, {
-      initialEntries: ["/admin/restaurant-claims?claimId=claim_1"],
+    renderWithProviders(<ClaimsTab />, {
+      initialEntries: ["/admin/restaurants?tab=claims&claimId=claim_1"],
     });
 
     const card = await screen.findByLabelText("Claim for Cape Coast Castle Kitchen");
@@ -113,25 +111,18 @@ describe("RestaurantClaimsPage", () => {
   });
 
   it("approves a claim with an optional admin note", async () => {
-    renderWithProviders(<RestaurantClaimsPage />, {
-      initialEntries: ["/admin/restaurant-claims"],
-    });
+    renderWithProviders(<ClaimsTab />, { initialEntries: [ROUTE] });
 
     const card = await screen.findByLabelText("Claim for Cape Coast Castle Kitchen");
     await userEvent.click(within(card).getByRole("button", { name: "Approve" }));
 
     const dialog = await screen.findByRole("dialog");
-    const noteField = within(dialog).getByLabelText(/admin note/i);
-    await userEvent.type(noteField, "Verified with owner records");
+    await userEvent.type(within(dialog).getByLabelText(/admin note/i), "Verified with owner records");
     await userEvent.click(within(dialog).getByRole("button", { name: "Approve claim" }));
 
     await waitFor(() => {
       expect(resolveRestaurantClaim).toHaveBeenCalledWith(
-        {
-          claimId: "claim_1",
-          action: "approve",
-          note: "Verified with owner records",
-        },
+        { claimId: "claim_1", action: "approve", note: "Verified with owner records" },
         expect.objectContaining({ client: expect.anything() }),
       );
     });
@@ -142,9 +133,7 @@ describe("RestaurantClaimsPage", () => {
   it("hides decision buttons without the moderate permission", async () => {
     permissionState.canModerate = false;
 
-    renderWithProviders(<RestaurantClaimsPage />, {
-      initialEntries: ["/admin/restaurant-claims"],
-    });
+    renderWithProviders(<ClaimsTab />, { initialEntries: [ROUTE] });
 
     const card = await screen.findByLabelText("Claim for Cape Coast Castle Kitchen");
     expect(within(card).queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
@@ -163,9 +152,7 @@ describe("RestaurantClaimsPage", () => {
         pagination: { limit: 1, hasMore: false, nextCursor: null },
       });
 
-    renderWithProviders(<RestaurantClaimsPage />, {
-      initialEntries: ["/admin/restaurant-claims"],
-    });
+    renderWithProviders(<ClaimsTab />, { initialEntries: [ROUTE] });
 
     await screen.findByLabelText("Claim for Cape Coast Castle Kitchen");
     await userEvent.click(screen.getByRole("button", { name: "Load more" }));
@@ -183,16 +170,12 @@ describe("RestaurantClaimsPage", () => {
       pagination: { limit: 20, hasMore: false, nextCursor: null },
     });
 
-    const { unmount } = renderWithProviders(<RestaurantClaimsPage />, {
-      initialEntries: ["/admin/restaurant-claims"],
-    });
+    const { unmount } = renderWithProviders(<ClaimsTab />, { initialEntries: [ROUTE] });
     expect(await screen.findByText("No pending claims")).toBeInTheDocument();
     unmount();
 
     vi.mocked(listPendingRestaurantClaims).mockRejectedValueOnce(new Error("offline"));
-    renderWithProviders(<RestaurantClaimsPage />, {
-      initialEntries: ["/admin/restaurant-claims"],
-    });
+    renderWithProviders(<ClaimsTab />, { initialEntries: [ROUTE] });
     expect(await screen.findByText("Failed to load restaurant claims")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
