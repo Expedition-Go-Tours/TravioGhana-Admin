@@ -292,3 +292,82 @@ export function getRestaurantVenueAdminErrorMessage(error: unknown, fallback: st
 export function getRestaurantVenueAdminErrorStatus(error: unknown): number | undefined {
   return (error as { response?: { status?: number } })?.response?.status;
 }
+/* ── Draft venue listings (owner-submitted, not yet public) ─────────────── */
+
+export type RestaurantVenueStatus = 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'CLOSED';
+export type RestaurantVenuePublishAction = 'publish' | 'reject' | 'pause' | 'close';
+
+export interface AdminRestaurantVenue {
+  id: string;
+  slug: string;
+  name: string;
+  status: RestaurantVenueStatus;
+  city: string | null;
+  region: string | null;
+  addressLine: string | null;
+  phone: string | null;
+  website: string | null;
+  cuisines: string[];
+  createdAt: string;
+  updatedAt: string;
+  listings: { brand: string; isActive: boolean }[];
+  owners: { id: string; name: string | null; email: string | null }[];
+  pendingClaim: {
+    id: string;
+    businessName: string | null;
+    role: string | null;
+    contactEmail: string;
+    phone: string | null;
+    message: string | null;
+    evidenceUrl: string | null;
+    createdAt: string;
+  } | null;
+}
+
+export interface AdminRestaurantVenueList {
+  venues: AdminRestaurantVenue[];
+  pagination: { limit: number; hasMore: boolean; nextCursor: string | null };
+}
+
+export const RESTAURANT_DRAFTS_QUERY_KEY = ['admin', 'restaurant-venues', 'drafts'] as const;
+
+export function listAdminRestaurantVenues({
+  status = 'DRAFT',
+  brand,
+  q,
+  limit = 20,
+  cursor,
+  signal,
+}: {
+  status?: RestaurantVenueStatus;
+  brand?: string;
+  q?: string;
+  limit?: number;
+  cursor?: string;
+  signal?: AbortSignal;
+} = {}): Promise<AdminRestaurantVenueList> {
+  const params: Record<string, string | number> = { limit, status };
+  if (brand) params.brand = brand;
+  if (q) params.q = q;
+  if (cursor) params.cursor = cursor;
+  return api
+    .get(`${BASE}/venues`, { params, signal })
+    .then((response) => response.data?.data as AdminRestaurantVenueList);
+}
+
+export function publishRestaurantVenue({
+  venueId,
+  action,
+  note,
+}: {
+  venueId: string;
+  action: RestaurantVenuePublishAction;
+  note?: string;
+}): Promise<{ venue: { id: string; slug: string; name: string; status: string } }> {
+  const body: { action: RestaurantVenuePublishAction; note?: string } = { action };
+  const trimmed = note?.trim();
+  if (trimmed) body.note = trimmed;
+  return api
+    .patch(`${BASE}/venues/${encodeURIComponent(venueId)}/publish`, body, { skipGlobalErrorHandler: true })
+    .then((response) => response.data?.data as { venue: { id: string; slug: string; name: string; status: string } });
+}

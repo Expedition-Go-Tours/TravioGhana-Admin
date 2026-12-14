@@ -2,6 +2,7 @@ import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   BadgePercent,
+  Building2,
   Image,
   MessageSquareQuote,
   Star,
@@ -11,17 +12,19 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { cn } from "@/lib/utils";
 import { listPendingRestaurantClaims } from "@/services/restaurantClaimService";
 import {
+  listAdminRestaurantVenues,
   listPendingRestaurantPhotos,
   listPendingRestaurantResponses,
   listPendingRestaurantReviews,
 } from "@/services/restaurantVenueAdminService";
 import { ClaimsTab } from "./components/ClaimsTab";
+import { DraftsTab } from "./components/DraftsTab";
 import { PhotosTab } from "./components/PhotosTab";
 import { ReviewsTab } from "./components/ReviewsTab";
 import { ResponsesTab } from "./components/ResponsesTab";
 import { OffersTab } from "./components/OffersTab";
 
-type RestaurantTab = "claims" | "photos" | "reviews" | "responses" | "offers";
+type RestaurantTab = "drafts" | "claims" | "photos" | "reviews" | "responses" | "offers";
 
 const TABS: {
   key: RestaurantTab;
@@ -29,6 +32,12 @@ const TABS: {
   description: string;
   icon: typeof Store;
 }[] = [
+  {
+    key: "drafts",
+    label: "Draft listings",
+    description: "Owner-submitted restaurants waiting for verification before going live",
+    icon: Building2,
+  },
   {
     key: "claims",
     label: "Claims",
@@ -71,12 +80,16 @@ interface QueueCount {
   more: boolean;
 }
 
-function useQueueCount(kind: "claims" | "photos" | "reviews" | "responses") {
+function useQueueCount(kind: "drafts" | "claims" | "photos" | "reviews" | "responses") {
   return useQuery({
     // Deliberately distinct from each tab's own query key: these are cheap
     // "how much is waiting" probes, not the queue the tab renders.
     queryKey: ["admin", "restaurant-queue-count", kind],
     queryFn: async (): Promise<QueueCount> => {
+      if (kind === "drafts") {
+        const data = await listAdminRestaurantVenues({ status: "DRAFT", limit: 20 });
+        return { count: data.venues.length, more: data.pagination.hasMore };
+      }
       if (kind === "claims") {
         const data = await listPendingRestaurantClaims({ limit: 20 });
         return { count: data.claims.length, more: data.pagination.hasMore };
@@ -117,15 +130,17 @@ export default function RestaurantsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const requested = searchParams.get("tab") as RestaurantTab | null;
-  const tab: RestaurantTab = requested && VALID_TABS.has(requested) ? requested : "claims";
+  const tab: RestaurantTab = requested && VALID_TABS.has(requested) ? requested : "drafts";
   const activeTab = TABS.find((item) => item.key === tab) ?? TABS[0];
 
+  const drafts = useQueueCount("drafts");
   const claims = useQueueCount("claims");
   const photos = useQueueCount("photos");
   const reviews = useQueueCount("reviews");
   const responses = useQueueCount("responses");
 
   const counts: Partial<Record<RestaurantTab, QueueCount | undefined>> = {
+    drafts: drafts.data,
     claims: claims.data,
     photos: photos.data,
     reviews: reviews.data,
@@ -135,7 +150,7 @@ export default function RestaurantsPage() {
   const setTab = (next: RestaurantTab) => {
     const params = new URLSearchParams(searchParams);
     for (const key of TAB_PARAMS) params.delete(key);
-    if (next === "claims") params.delete("tab");
+    if (next === "drafts") params.delete("tab");
     else params.set("tab", next);
     setSearchParams(params, { replace: true });
   };
@@ -182,6 +197,7 @@ export default function RestaurantsPage() {
       </div>
 
       <div role="region" aria-label={activeTab.label}>
+        {tab === "drafts" && <DraftsTab />}
         {tab === "claims" && <ClaimsTab />}
         {tab === "photos" && <PhotosTab />}
         {tab === "reviews" && <ReviewsTab />}

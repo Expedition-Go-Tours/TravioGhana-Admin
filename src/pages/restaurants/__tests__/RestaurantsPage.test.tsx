@@ -25,6 +25,9 @@ vi.mock("@/services/restaurantVenueAdminService", () => ({
   RESTAURANT_PENDING_PHOTOS_QUERY_KEY: ["admin", "restaurant-photos", "pending"],
   RESTAURANT_PENDING_REVIEWS_QUERY_KEY: ["admin", "restaurant-reviews", "pending"],
   RESTAURANT_PENDING_RESPONSES_QUERY_KEY: ["admin", "restaurant-responses", "pending"],
+  RESTAURANT_DRAFTS_QUERY_KEY: ["admin", "restaurant-venues", "drafts"],
+  listAdminRestaurantVenues: vi.fn(),
+  publishRestaurantVenue: vi.fn(),
   listPendingRestaurantPhotos: vi.fn(),
   listPendingRestaurantReviews: vi.fn(),
   listPendingRestaurantResponses: vi.fn(),
@@ -47,6 +50,7 @@ vi.mock("@/services/restaurantVenueOfferService", () => ({
 }));
 
 import {
+  listAdminRestaurantVenues,
   listPendingRestaurantPhotos,
   listPendingRestaurantReviews,
   listPendingRestaurantResponses,
@@ -60,6 +64,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(listPendingRestaurantClaims).mockResolvedValue({
     claims: [],
+    pagination: emptyPage,
+  });
+  vi.mocked(listAdminRestaurantVenues).mockResolvedValue({
+    venues: [],
     pagination: emptyPage,
   });
   vi.mocked(listPendingRestaurantPhotos).mockResolvedValue({ photos: [] });
@@ -81,6 +89,7 @@ describe("RestaurantsPage", () => {
 
     const nav = screen.getByRole("navigation", { name: "Restaurant sections" });
     expect(within(nav).getAllByRole("button").map((button) => button.textContent)).toEqual([
+      expect.stringContaining("Draft listings"),
       expect.stringContaining("Claims"),
       expect.stringContaining("Photos"),
       expect.stringContaining("Reviews"),
@@ -100,10 +109,18 @@ describe("RestaurantsPage", () => {
       initialEntries: ["/admin/restaurants"],
     });
 
-    // Defaults to claims when no tab is given.
-    expect(await screen.findByText("No pending claims")).toBeInTheDocument();
+    // Defaults to draft listings when no tab is given.
+    expect(await screen.findByText("No draft listings")).toBeInTheDocument();
 
     const nav = screen.getByRole("navigation", { name: "Restaurant sections" });
+    await userEvent.click(within(nav).getByRole("button", { name: /Claims/ }));
+
+    await waitFor(() =>
+      expect(within(nav).getByRole("button", { name: /Claims/ })).toHaveAttribute(
+        "aria-current",
+        "page",
+      ),
+    );
     await userEvent.click(within(nav).getByRole("button", { name: /Reviews/ }));
 
     await waitFor(() =>
