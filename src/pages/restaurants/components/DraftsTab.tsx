@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SectionError } from "@/components/shared/SectionError";
 import { usePermission } from "@/hooks/usePermission";
-import { cn, formatDateTime, timeAgo } from "@/lib/utils";
+import { cn, timeAgo } from "@/lib/utils";
 import {
   getRestaurantClaimErrorMessage,
   getRestaurantClaimErrorStatus,
@@ -37,7 +37,8 @@ function statusBadge(status: string) {
 
 export function DraftsTab() {
   const queryClient = useQueryClient();
-  const canModerate = usePermission("reviews.moderate");
+  const { can } = usePermission();
+  const canModerate = can("reviews.moderate");
   const [decision, setDecision] = useState<Decision | null>(null);
 
   const query = useInfiniteQuery({
@@ -97,11 +98,12 @@ export function DraftsTab() {
 
   if (query.isError) {
     return (
-      <SectionError
-        title="Couldn't load draft listings"
-        message={getRestaurantClaimErrorMessage(query.error, "Try again.")}
-        onRetry={() => void query.refetch()}
-      />
+      <div className="rounded-xl border border-border bg-surface-base">
+        <SectionError
+          message={getRestaurantClaimErrorMessage(query.error, "Couldn't load draft listings.")}
+          onRetry={() => void query.refetch()}
+        />
+      </div>
     );
   }
 
